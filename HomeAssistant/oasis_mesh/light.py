@@ -8,7 +8,9 @@ import voluptuous as vol
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
+    ATTR_COLOR_MODE,
     ATTR_COLOR_TEMP_KELVIN,
+    ATTR_RGB_COLOR,
     PLATFORM_SCHEMA,
     ColorMode,
     LightEntity,
@@ -69,7 +71,7 @@ class OasisMeshLight(RestoreEntity, LightEntity):
     """An optimistic local Oasis light."""
 
     _attr_should_poll = True
-    _attr_supported_color_modes = {ColorMode.COLOR_TEMP}
+    _attr_supported_color_modes = {ColorMode.COLOR_TEMP, ColorMode.RGB}
     _attr_color_mode = ColorMode.COLOR_TEMP
     _attr_min_color_temp_kelvin = 2700
     _attr_max_color_temp_kelvin = 6500
@@ -88,6 +90,7 @@ class OasisMeshLight(RestoreEntity, LightEntity):
         self._attr_is_on: bool | None = None
         self._attr_brightness = 255
         self._attr_color_temp_kelvin = 3500
+        self._attr_rgb_color: tuple[int, int, int] | None = None
         self._attr_available = False
 
     async def async_added_to_hass(self) -> None:
@@ -100,6 +103,19 @@ class OasisMeshLight(RestoreEntity, LightEntity):
                 temperature := state.attributes.get(ATTR_COLOR_TEMP_KELVIN)
             ) is not None:
                 self._attr_color_temp_kelvin = int(temperature)
+            if (
+                (rgb := state.attributes.get(ATTR_RGB_COLOR)) is not None
+                and isinstance(rgb, (list, tuple))
+                and len(rgb) == 3
+            ):
+                self._attr_rgb_color = tuple(
+                    max(0, min(255, int(channel))) for channel in rgb
+                )
+            color_mode = state.attributes.get(ATTR_COLOR_MODE)
+            if color_mode == ColorMode.RGB and self._attr_rgb_color is not None:
+                self._attr_color_mode = ColorMode.RGB
+            elif color_mode == ColorMode.COLOR_TEMP:
+                self._attr_color_mode = ColorMode.COLOR_TEMP
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         brightness = int(kwargs.get(ATTR_BRIGHTNESS, self._attr_brightness or 255))
@@ -107,14 +123,33 @@ class OasisMeshLight(RestoreEntity, LightEntity):
             await self.async_turn_off()
             return
 
+        rgb_color = kwargs.get(ATTR_RGB_COLOR)
         temperature = kwargs.get(ATTR_COLOR_TEMP_KELVIN)
         protocol_brightness = max(1, min(100, round(brightness * 100 / 255)))
-        if temperature is not None:
+        if rgb_color is not None:
+            if not isinstance(rgb_color, (list, tuple)) or len(rgb_color) != 3:
+                raise ValueError("rgb_color must be a 3-item RGB sequence")
+            red, green, blue = (
+                max(0, min(255, int(channel))) for channel in rgb_color
+            )
+            if not self._attr_is_on:
+                await self._manager.async_send_power(self._destination, True)
+            await self._manager.async_send_rgb_color(
+                self._destination, red, green, blue
+            )
+            if ATTR_BRIGHTNESS in kwargs:
+                await self._manager.async_send_brightness(
+                    self._destination, protocol_brightness
+                )
+            self._attr_rgb_color = (red, green, blue)
+            self._attr_color_mode = ColorMode.RGB
+        elif temperature is not None:
             temperature = max(2700, min(6500, int(temperature)))
             await self._manager.async_send_color_temperature(
                 self._destination, temperature, protocol_brightness
             )
             self._attr_color_temp_kelvin = temperature
+            self._attr_color_mode = ColorMode.COLOR_TEMP
         elif ATTR_BRIGHTNESS in kwargs:
             await self._manager.async_send_brightness(
                 self._destination, protocol_brightness

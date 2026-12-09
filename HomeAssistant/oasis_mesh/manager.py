@@ -38,6 +38,20 @@ class OasisMeshManager:
                 f"CCTB {destination} {temperature} {brightness}"
             )
 
+    async def async_send_rgb_color(
+        self, destination: int, red: int, green: int, blue: int
+    ) -> None:
+        """Switch to color mode and send an RGB triplet through the bridge."""
+        for name, value in (("red", red), ("green", green), ("blue", blue)):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not 0 <= value <= 255
+            ):
+                raise ValueError(f"{name} must be an integer between 0 and 255")
+        async with self._lock:
+            await self._send_command(f"COLOR {destination} {red} {green} {blue}")
+
     async def _send_command(self, command: str) -> str:
         last_response = "no response"
         for attempt in range(4):

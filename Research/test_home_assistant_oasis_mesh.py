@@ -235,17 +235,33 @@ class OasisMeshLightTests(unittest.IsolatedAsyncioTestCase):
             {self.ha_light.ColorMode.COLOR_TEMP, self.ha_light.ColorMode.RGB},
         )
 
-    async def test_turn_on_with_rgb_color_sends_color_and_sets_mode(self) -> None:
+    async def test_turn_on_with_rgb_color_from_off_powers_on_then_sets_color(self) -> None:
         light, manager = self._make_light()
         await light.async_turn_on(rgb_color=(37, 99, 235))
 
-        self.assertEqual(manager.calls, [("color", 0x0002, 37, 99, 235)])
+        self.assertEqual(
+            manager.calls,
+            [
+                ("power", 0x0002, True),
+                ("color", 0x0002, 37, 99, 235),
+            ],
+        )
         self.assertTrue(light._attr_is_on)
         self.assertEqual(light._attr_color_mode, self.ha_light.ColorMode.RGB)
         self.assertEqual(light._attr_rgb_color, (37, 99, 235))
 
+    async def test_change_rgb_color_while_on_skips_redundant_power(self) -> None:
+        light, manager = self._make_light()
+        light._attr_is_on = True
+        await light.async_turn_on(rgb_color=(16, 185, 129))
+
+        self.assertEqual(manager.calls, [("color", 0x0002, 16, 185, 129)])
+        self.assertEqual(light._attr_color_mode, self.ha_light.ColorMode.RGB)
+        self.assertEqual(light._attr_rgb_color, (16, 185, 129))
+
     async def test_turn_on_with_rgb_color_and_brightness_sends_both(self) -> None:
         light, manager = self._make_light()
+        light._attr_is_on = True
         await light.async_turn_on(rgb_color=(255, 107, 43), brightness=128)
 
         self.assertEqual(
@@ -261,6 +277,7 @@ class OasisMeshLightTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_turn_on_clamps_out_of_range_rgb_and_rejects_bad_shape(self) -> None:
         light, manager = self._make_light()
+        light._attr_is_on = True
         await light.async_turn_on(rgb_color=(-10, 128, 300))
 
         self.assertEqual(manager.calls, [("color", 0x0002, 0, 128, 255)])
@@ -271,6 +288,7 @@ class OasisMeshLightTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_switch_from_rgb_back_to_color_temp_updates_mode(self) -> None:
         light, manager = self._make_light()
+        light._attr_is_on = True
         await light.async_turn_on(rgb_color=(255, 0, 0))
         await light.async_turn_on(color_temp_kelvin=3000)
 
@@ -286,6 +304,7 @@ class OasisMeshLightTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_brightness_only_update_preserves_rgb_mode(self) -> None:
         light, manager = self._make_light()
+        light._attr_is_on = True
         await light.async_turn_on(rgb_color=(16, 185, 129))
         await light.async_turn_on(brightness=64)
 

@@ -132,6 +132,8 @@ class OasisMeshLight(RestoreEntity, LightEntity):
             red, green, blue = (
                 max(0, min(255, int(channel))) for channel in rgb_color
             )
+            if not self._attr_is_on:
+                await self._manager.async_send_power(self._destination, True)
             await self._manager.async_send_rgb_color(
                 self._destination, red, green, blue
             )
